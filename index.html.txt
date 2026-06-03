@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Trade Checklist + Quote Builder</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0078d4">
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("service-worker.js");
+    }
+  </script>
+
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; padding: 20px; background: #f5f5f5; color: #222; }
+    .container {
+      max-width: 1200px; margin: 0 auto; background: #fff; padding: 20px;
+      border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+    nav { display: flex; gap: 10px; margin-bottom: 20px; }
+    nav button {
+      padding: 8px 14px; border-radius: 4px; border: none; cursor: pointer;
+      background: #0078d4; color: #fff; font-weight: bold;
+    }
+    nav button.secondary { background: #e0e0e0; color: #222; }
+    h1 { margin-top: 0; }
+    h2 { margin-top: 25px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td {
+      border: 1px solid #ddd; padding: 6px 8px; font-size: 0.9rem;
+      text-align: left;
+    }
+    th { background: #f0f0f0; }
+    input, select, button { font-size: 0.9rem; }
+    input[type="number"], input[type="text"], select {
+      padding: 6px; border-radius: 4px; border: 1px solid #ccc;
+    }
+    .flex { display: flex; flex-wrap: wrap; gap: 10px; }
+    .field { flex: 1; min-width: 180px; }
+    .totals { margin-top: 15px; max-width: 300px; margin-left: auto; }
+    .totals-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+    .hidden { display: none; }
+    .add-box { background:#f7f7f7; padding:15px; border-radius:6px; border:1px solid #ddd; margin-top:20px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <nav>
+    <button id="btnChecklist">Checklist</button>
+    <button id="btnQuote" class="secondary">Quote Builder</button>
+  </nav>
+
+  <!-- CHECKLIST PAGE -->
+  <section id="pageChecklist">
+    <h1>Job Checklist (All Items)</h1>
+    <p>Tick items and enter quantities for the job. Saved locally in this browser.</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Done</th>
+          <th>Description</th>
+          <th>Part #</th>
+          <th>Qty</th>
+        </tr>
+      </thead>
+      <tbody id="checklistBody"></tbody>
+    </table>
+
+    <!-- ADD NEW ITEM -->
+    <h2>Add New Item</h2>
+    <div class="add-box">
+      <div class="flex">
+        <div class="field">
+          <label>Description</label>
+          <input type="text" id="newDesc" placeholder="e.g. Outdoor Floodlight">
+        </div>
+        <div class="field">
+          <label>Part Number</label>
+          <input type="text" id="newPart" placeholder="e.g. FLD123">
+        </div>
+        <div class="field">
+          <label>Cost Price ($)</label>
+          <input type="number" id="newCost" step="0.01" placeholder="e.g. 25.50">
+        </div>
+        <div class="field" style="max-width:150px; align-self:flex-end;">
+          <button id="addNewItemBtn">Add Item</button>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- QUOTE PAGE -->
+  <section id="pageQuote" class="hidden">
+    <h1>Quote Builder</h1>
+    <p>Create a quote using the same item list. Margin 20%, GST 10%.</p>
+
+    <h2>Client details</h2>
+    <div class="flex">
+      <div class="field">
+        <label>Client name</label>
+        <input type="text" id="clientName" placeholder="e.g. John Smith">
+      </div>
+      <div class="field">
+        <label>Address</label>
+        <input type="text" id="clientAddress" placeholder="e.g. 123 Main St">
+      </div>
+    </div>
+
+    <h2>Add item to quote</h2>
+    <div class="flex">
+      <div class="field">
+        <label>Item</label>
+        <select id="itemSelect"></select>
+      </div>
+      <div class="field" style="max-width:120px;">
+        <label>Qty</label>
+        <input type="number" id="quoteQty" min="1" value="1">
+      </div>
+      <div class="field">
+        <label>Unit sell price ($)</label>
+        <input type="number" id="quoteUnitPrice" step="0.01">
+      </div>
+      <div class="field" style="max-width:120px; align-self:flex-end;">
+        <button id="addQuoteItemBtn">Add</button>
+      </div>
+    </div>
+
+    <table id="quoteTable">
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th>Part #</th>
+          <th>Qty</th>
+          <th>Unit sell ($)</th>
+          <th>Line total ($)</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div class="totals">
+      <div class="totals-row"><span>Subtotal</span><span id="subtotal">$0.00</span></div>
+      <div class="totals-row"><span>GST (10%)</span><span id="gst">$0.00</span></div>
+      <div class="totals-row"><span>Total</span><span id="total">$0.00</span></div>
+    </div>
+
+  </section>
+</div>
+
+<script>
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("service-worker.js");
+  }
+
+  let ITEMS = [
+    { id: "CLIC2025-WE", description: "Double Power Point", costPrice: 8.11 },
+    { id: "CLIC2031VA-WE", description: "Light Switch 1 Gang", costPrice: 11.78 },
+    { id: "C2032VAWE", description: "Light Switch 2 Gang", costPrice: 14.65 },
+    { id: "C2033VAWE", description: "Light Switch 3 Gang", costPrice: 40.49 },
+    { id: "C2034VAWE", description: "Light Switch 4 Gang", costPrice: 34.33 },
+    { id: "C2035VAWE", description: "Light Switch 5 Gang", costPrice: 42.37 },
+    { id: "C2036VAWE", description: "Light Switch 6 Gang", costPrice: 61.72 },
+    { id: "C2031HD32", description: "Oven / Stove Switch", costPrice: 88.88 },
+    { id: "NHPNL120L", description: "Weather proof Isolator", costPrice: 44.58 },
+    { id: "DL9T90-10MM", description: "Downlight", costPrice: 13.99 },
+    { id: "HAR1204WH", description: "Ceiling Fan", costPrice: 211.79 },
+    { id: "755SMA4", description: "Smoke Alarm", costPrice: 40.97 }
+  ];
+
+  const savedCustom = JSON.parse(localStorage.getItem("customItems") || "[]");
+  ITEMS = ITEMS.concat(savedCustom);
+
+  const MARGIN_PERCENT = 20;
+  const GST_PERCENT = 10;
+
+  const pageChecklist = document.getElementById("pageChecklist");
+  const pageQuote = document.getElementById("pageQuote");
+  const btnChecklist = document.getElementById("btnChecklist");
+  const btnQuote = document.getElementById("btnQuote");
+
+  btnChecklist.onclick = () => {
+    pageChecklist.classList.remove("hidden");
+    pageQuote.classList.add("hidden");
+    btnChecklist.classList.remove("secondary");
+    btnQuote.classList.add("secondary");
+  };
+
+  btnQuote.onclick = () => {
+    pageChecklist.classList.add("hidden");
+    pageQuote.classList.remove("hidden");
+    btnChecklist.classList.add("secondary");
+    btnQuote.classList.remove("secondary");
+  };
+
+  let checklistData = JSON.parse(localStorage.getItem("checklistData") || "{}");
+  const checklistBody = document.getElementById("checklistBody");
+
+  function saveChecklist() {
+    localStorage.setItem("checklistData", JSON.stringify(checklistData));
+  }
+
+  function renderChecklist() {
+    checklistBody.innerHTML = "";
+    ITEMS.forEach(item => {
+      if (!checklistData[item.id]) {
+        checklistData[item.id] = { done: false, qty: 0 };
+      }
+      const row = document.createElement("tr");
+      row.innerHTML = `
+        <td style="text-align:center;">
+          <input type="checkbox" ${checklistData[item.id].done ? "checked" : ""} 
+            onchange="toggleChecklist('${item.id}')">
+        </td>
+        <td>${item.description}</td>
+        <td>${item.id}</td>
+        <td>
+          <input type="number" min="0" value="${checklistData[item.id].qty}"
+            onchange="updateChecklistQty('${item.id}', this.value)" style="width:80px;">
+        </td>
+      `;
+      checklistBody.appendChild(row);
+    });
+  }
+
+  window.toggleChecklist = function(id) {
+    checklistData[id].done = !checklistData[id].done;
+    saveChecklist();
+  };
+
+  window.updateChecklistQty = function(id, val) {
+    checklistData[id].qty = parseFloat(val) || 0;
+    saveChecklist();
+  };
+
+  const itemSelect = document.getElementById("itemSelect");
+  const quoteQty = document.getElementById("quoteQty");
+  const quoteUnitPrice = document.getElementById("quoteUnitPrice");
+  const addQuoteItemBtn = document.getElementById("addQuoteItemBtn");
+  const quoteTableBody = document.querySelector("#quoteTable tbody");
+  const subtotalEl = document.getElementById("subtotal");
+  const gstEl = document.getElementById("gst");
+  const totalEl = document.getElementById("total");
+  let quoteItems = [];
+
+  function money(v) { return "$" + v.toFixed(2); }
+  function calcSell(cost) { return cost * (1 + MARGIN_PERCENT / 100); }
+
+  function populateQuoteSelect() {
+    itemSelect.innerHTML = "";
+    ITEMS.forEach(item => {
+      const opt = document.createElement("option");
+      opt.value = item.id;
+      opt.textContent = `${item.description} (${item.id})`;
+      itemSelect.appendChild(opt);
+    });
+    updateQuoteUnitPrice();
+  }
+
+  function updateQuoteUnitPrice() {
+    const id = itemSelect.value;
+    const item = ITEMS.find(i => i.id === id);
+    if (!item) return;
+    quoteUnitPrice.value = calcSell(item.costPrice).toFixed(2);
+  }
+
+  itemSelect.addEventListener("change", updateQuoteUnitPrice);
+
+  addQuoteItemBtn.addEventListener("click", () => {
+    const id = itemSelect.value;
+    const item = ITEMS.find(i => i.id === id);
+    if (!item) return;
+
+    const qty = parseFloat(quoteQty.value);
+    const unit = parseFloat(quoteUnitPrice.value);
+    if (!qty || qty <= 0 || !unit || unit <= 0) {
+      alert("Enter valid quantity and unit price.");
+      return;
+    }
+
+    const lineTotal = qty * unit;
+    quoteItems.push({
+      id: item.id,
+      description: item.description,
+      quantity: qty,
+      unitPrice: unit,
+      lineTotal
+    });
+    renderQuoteTable();
+  });
+
+  function renderQuoteTable() {
+    quoteTableBody.innerHTML = "";
+    quoteItems.forEach((row, idx) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${row.description}</td>
+        <td>${row.id}</td>
+        <td>${row.quantity}</td>
+        <td>${money(row.unitPrice)}</td>
+        <td>${money(row.lineTotal)}</td>
+        <td><button onclick="removeQuoteItem(${idx})">Remove</button></td>
+      `;
+      quoteTableBody.appendChild(tr);
+    });
+    updateTotals();
+  }
+
+  window.removeQuoteItem = function(idx) {
+    quoteItems.splice(idx, 1);
+    renderQuoteTable();
+  };
+
+  function updateTotals() {
+    const subtotal = quoteItems.reduce((s, i) => s + i.lineTotal, 0);
+    const gst = subtotal * (GST_PERCENT / 100);
+    const total = subtotal + gst;
+    subtotalEl.textContent = money(subtotal);
+    gstEl.textContent = money(gst);
+    totalEl.textContent = money(total);
+  }
+
+  const addNewItemBtn = document.getElementById("addNewItemBtn");
+
+  addNewItemBtn.onclick = () => {
+    const desc = document.getElementById("newDesc").value.trim();
+    const part = document.getElementById("newPart").value.trim();
+    const cost = parseFloat(document.getElementById("newCost").value);
+
+    if (!desc || !part || !cost) {
+      alert("Please fill all fields.");
+      return;
+    }
+
+    const newItem = { id: part, description: desc, costPrice: cost };
+
+    ITEMS.push(newItem);
+
+    const custom = JSON.parse(localStorage.getItem("customItems") || "[]");
+    custom.push(newItem);
+    localStorage.setItem("customItems", JSON.stringify(custom));
+
+    renderChecklist();
+    populateQuoteSelect();
+
+    document.getElementById("newDesc").value = "";
+    document.getElementById("newPart").value = "";
+    document.getElementById("newCost").value = "";
+
+    alert("Item added successfully.");
+  };
+
+  renderChecklist();
+  populateQuoteSelect();
+</script>
+</body>
+</html>
